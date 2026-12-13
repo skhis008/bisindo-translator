@@ -1,0 +1,26 @@
+# Environment & Secrets (WAJIB)
+.env
+.env.*
+!.env.example
+
+# Go
+backend_go/bin/
+backend_go/tmp/
+*.exe
+*.out
+
+# Rust (mencegah folder target/ bergiga-giga ikut ter-upload)
+**/target/
+**/*.rs.bk
+
+# Flutter / Dart
+mobile_app/.dart_tool/
+mobile_app/build/
+mobile_app/.flutter-plugins
+mobile_app/.flutter-plugins-dependencies
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+

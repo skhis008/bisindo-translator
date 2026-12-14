@@ -39,7 +39,7 @@ func main() {
 	}
 	defer pgPool.Close()
 
-	redisClient, err := cache.NewRedisClient(ctx, cfg.RedisAddr, cfg.RedisPass, 0)
+	redisClient, err := cache.NewRedisClient(ctx, cfg.RedisAddr, cfg.RedisPass, 0, cfg.RedisTLS)
 	if err != nil {
 		slog.Error("Gagal koneksi Redis", "error", err)
 		os.Exit(1)
@@ -78,7 +78,7 @@ func main() {
 		Addr:         ":" + cfg.Port,
 		Handler:      router,
 		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 30 * time.Second,
+		WriteTimeout: 45 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 

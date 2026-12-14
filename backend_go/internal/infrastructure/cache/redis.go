@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"time"
 
@@ -12,19 +13,25 @@ type RedisClient struct {
 	Client *redis.Client
 }
 
-func NewRedisClient(ctx context.Context, addr, password string, db int) (*RedisClient, error) {
-	rdb := redis.NewClient(&redis.Options{
-		Addr: addr,
-		Password: password,
-		DB: db,
-		DialTimeout: 5 * time.Second,
-		ReadTimeout: 3 * time.Second,
+func NewRedisClient(ctx context.Context, addr, password string, db int, useTLS bool) (*RedisClient, error) {
+	opts := &redis.Options{
+		Addr:         addr,
+		Password:     password,
+		DB:           db,
+		DialTimeout:  5 * time.Second,
+		ReadTimeout:  3 * time.Second,
 		WriteTimeout: 3 * time.Second,
-	})
-
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		return nil, fmt.Errorf("redis tidak merespon: %w", err)
 	}
+
+	if useTLS {
+		opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+
+	rdb := redis.NewClient(opts)
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		return nil, fmt.Errorf("redis tidak merespons: %w", err)
+	}
+
 	return &RedisClient{Client: rdb}, nil
 }
 

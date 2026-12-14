@@ -1,0 +1,19 @@
+.git
+.gitignore
+**/.DS_Store
+**/Thumbs.db
+**/*.log
+
+# secrets
+.env
+.env.*
+**/.env
+**/.env.*
+
+# mobile (not needed for backend image)
+mobile_app/build/
+mobile_app/.dart_tool/
+mobile_app/android/.gradle/
+
+# backend build artifacts
+backend_go/bin/

@@ -3,6 +3,7 @@ package http
 import (
 	"net/http"
 
+	"bisindo-backend/internal/config"
 	"bisindo-backend/internal/delivery/http/handler"
 	"bisindo-backend/internal/delivery/http/middleware"
 
@@ -14,15 +15,14 @@ func NewRouter(
 	translateHandler *handler.TranslateHandler,
 	wsHandler *handler.WSHandler,
 	rateLimiter gin.HandlerFunc,
-	jwtSecret string,
-	env string,
+	cfg *config.Config,
 ) *gin.Engine {
-	if env == "production" {
+	if cfg.Environment == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
 	r := gin.New()
-	r.Use(gin.Logger(), gin.Recovery(), middleware.SecurityHeaders(), rateLimiter)
+	r.Use(gin.Logger(), gin.Recovery(), middleware.SecurityHeaders(cfg.AllowedOrigins, cfg.Environment), rateLimiter)
 
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "healthy", "service": "bisindo-translator-api"})
@@ -36,13 +36,15 @@ func NewRouter(
 			auth.POST("/login", authHandler.Login)
 		}
 
-		translate := v1.Group("/translate", middleware.JWTAuth(jwtSecret, true))
+		translate := v1.Group("/translate")
+		translate.Use(middleware.JWTAuth(cfg.JWTSecret, true))
 		{
 			translate.POST("/gloss-to-text", translateHandler.GlossToText)
 			translate.POST("/text-to-gloss", translateHandler.TextToGloss)
 		}
 
-		v1.GET("/ws/translate", middleware.JWTAuth(jwtSecret, true), wsHandler.StreamTranslate)
+		// WS is optional-auth (token can be passed via query ?token= for clients that can't set headers)
+		v1.GET("/ws/translate", middleware.JWTAuthOptionalQuery(cfg.JWTSecret), wsHandler.StreamTranslate)
 	}
 
 	return r

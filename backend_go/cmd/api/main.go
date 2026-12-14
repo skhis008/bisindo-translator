@@ -55,7 +55,7 @@ func main() {
 	repo := repository.NewPostgresRepository(pgPool)
 	translateSvc := service.NewTranslateService(geminiClient, redisClient, repo)
 
-	rateLimiter, err := middleware.RateLimiter(redisClient.Client)
+	rateLimiter, err := middleware.RateLimiter(redisClient.Client, cfg.RateLimitPerMin)
 	if err != nil {
 		slog.Error("Gagal inisialisasi rate limiter", "error", err)
 		os.Exit(1)
@@ -63,23 +63,24 @@ func main() {
 
 	authHandler := handler.NewAuthHandler(repo, cfg.JWTSecret)
 	translateHandler := handler.NewTranslateHandler(translateSvc)
-	wsHandler := handler.NewWSHandler(translateSvc)
+	wsHandler := handler.NewWSHandler(translateSvc, cfg.AllowedOrigins, cfg.Environment)
 
 	router := httpDelivery.NewRouter(
 		authHandler,
 		translateHandler,
 		wsHandler,
 		rateLimiter,
-		cfg.JWTSecret,
-		cfg.Environment,
+		cfg,
 	)
 
 	srv := &http.Server{
-		Addr:         ":" + cfg.Port,
-		Handler:      router,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 45 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      45 * time.Second,
+		IdleTimeout:       90 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	go func() {

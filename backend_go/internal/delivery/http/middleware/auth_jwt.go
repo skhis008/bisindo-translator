@@ -13,51 +13,81 @@ import (
 
 func JWTAuth(secret string, optional bool) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		authHeader := ctx.GetHeader("Authorization")
-		if authHeader == "" {
+		tokenStr := tokenFromHeader(ctx.GetHeader("Authorization"))
+		if tokenStr == "" {
 			if optional {
 				ctx.Next()
 				return
 			}
 			ctx.AbortWithStatusJSON(http.StatusUnauthorized, dto.APIResponse{
 				Success: false,
-				Error: "Header Authorization tidak ditemukan",
+				Error:   "Header Authorization tidak ditemukan",
 			})
 			return
 		}
-
-		parts := strings.SplitN(authHeader, " ", 2)
-		if len(parts) != 2 || parts[0] != "Bearer" {
+		uid, ok := parseUserID(tokenStr, secret)
+		if !ok {
 			ctx.AbortWithStatusJSON(http.StatusUnauthorized, dto.APIResponse{
 				Success: false,
-				Error: "Format token harus Bearer <token>",
+				Error:   "Token tidak valid atau sudah kedaluwarsa",
 			})
 			return
 		}
-
-		token, err := jwt.Parse(parts[1], func(t *jwt.Token) (any, error) {
-			if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, jwt.ErrSignatureInvalid
-			}
-			return []byte(secret), nil
-		})
-
-		if err != nil || !token.Valid {
-			ctx.AbortWithStatusJSON(http.StatusUnauthorized, dto.APIResponse{
-				Success: false,
-				Error: "Token tidak valid atau sudah kadaluwarsaa",
-			})
-			return
+		if uid != uuid.Nil {
+			ctx.Set("userID", uid)
 		}
-
-		if claims, ok := token.Claims.(jwt.MapClaims); ok {
-			if sub, ok := claims["sub"].(string); ok {
-				if uid, err := uuid.Parse(sub); err == nil {
-					ctx.Set("userID", uid)
-				}
-			}
-		}
-
 		ctx.Next()
 	}
+}
+
+// JWTAuthOptionalQuery allows token via Authorization header OR ?token= query (useful for WebSocket).
+func JWTAuthOptionalQuery(secret string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		tokenStr := tokenFromHeader(ctx.GetHeader("Authorization"))
+		if tokenStr == "" {
+			tokenStr = strings.TrimSpace(ctx.Query("token"))
+		}
+		if tokenStr == "" {
+			ctx.Next()
+			return
+		}
+		if uid, ok := parseUserID(tokenStr, secret); ok && uid != uuid.Nil {
+			ctx.Set("userID", uid)
+		}
+		// optional: never block WS connection just because token missing/invalid in guest mode
+		ctx.Next()
+	}
+}
+
+func tokenFromHeader(authHeader string) string {
+	if authHeader == "" {
+		return ""
+	}
+	parts := strings.SplitN(authHeader, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(parts[1])
+}
+
+func parseUserID(tokenStr, secret string) (uuid.UUID, bool) {
+	token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, jwt.ErrSignatureInvalid
+		}
+		return []byte(secret), nil
+	})
+	if err != nil || !token.Valid {
+		return uuid.Nil, false
+	}
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return uuid.Nil, false
+	}
+	sub, _ := claims["sub"].(string)
+	uid, err := uuid.Parse(sub)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return uid, true
 }

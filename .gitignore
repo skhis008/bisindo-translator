@@ -1,26 +1,56 @@
-# Environment & Secrets (WAJIB)
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+*.iml
+
+# Env / secrets
 .env
 .env.*
 !.env.example
+*.pem
+*.key
 
-# Go
+# Logs / temp
+*.log
+logs/
+tmp/
+.tmp/
+
+# Docker
+*.pid
+
+# Build outputs
+**/build/
+**/dist/
+**/out/
+
+# Go (backend)
 backend_go/bin/
-backend_go/tmp/
-*.exe
-*.out
+backend_go/.env
+backend_go/.env.*
+!backend_go/.env.example
+backend_go/vendor/
 
-# Rust (mencegah folder target/ bergiga-giga ikut ter-upload)
-**/target/
-**/*.rs.bk
-
-# Flutter / Dart
+# Flutter / Dart (mobile)
 mobile_app/.dart_tool/
-mobile_app/build/
 mobile_app/.flutter-plugins
 mobile_app/.flutter-plugins-dependencies
-
-# IDE & OS
-.vscode/
-.idea/
-.DS_Store
-
+mobile_app/.packages
+mobile_app/.pub-cache/
+mobile_app/.pub/
+mobile_app/build/
+mobile_app/coverage/
+mobile_app/android/.gradle/
+mobile_app/android/local.properties
+mobile_app/android/**/GeneratedPluginRegistrant.*
+mobile_app/ios/Flutter/ephemeral/
+mobile_app/ios/Pods/
+mobile_app/ios/.symlinks/
+mobile_app/macos/Flutter/ephemeral/
+mobile_app/macos/Pods/
+mobile_app/linux/flutter/ephemeral/
+mobile_app/windows/flutter/ephemeral/

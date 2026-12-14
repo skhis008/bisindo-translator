@@ -1,0 +1,10 @@
+build/
+.dart_tool/
+.git/
+.gitignore
+android/.gradle/
+ios/Pods/
+macos/Pods/
+**/*.log
+.env
+.env.*

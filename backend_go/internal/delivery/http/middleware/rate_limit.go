@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 
 	"bisindo-backend/internal/dto"
@@ -12,10 +13,12 @@ import (
 	sredis "github.com/ulule/limiter/v3/drivers/store/redis"
 )
 
-func RateLimiter(rdb *redis.Client) (gin.HandlerFunc, error) {
-	rate, err := limiter.NewRateFromFormatted("30-M")
+func RateLimiter(rdb *redis.Client, perMinute string) (gin.HandlerFunc, error) {
+	formatted := fmt.Sprintf("%s-M", perMinute)
+	rate, err := limiter.NewRateFromFormatted(formatted)
 	if err != nil {
-		return nil, err
+		// fallback to safe default
+		rate = limiter.Rate{Period: 60, Limit: 60}
 	}
 
 	store, err := sredis.NewStoreWithOptions(rdb, limiter.StoreOptions{
@@ -29,7 +32,7 @@ func RateLimiter(rdb *redis.Client) (gin.HandlerFunc, error) {
 	return mgin.NewMiddleware(instance, mgin.WithLimitReachedHandler(func(c *gin.Context) {
 		c.JSON(http.StatusTooManyRequests, dto.APIResponse{
 			Success: false,
-			Error:   "Terlalu banyak permintaan. Coba lagi dalam beberapa saat.",
+			Error:   "Terlalu banyak permintaan. Coba lagi sebentar ya.",
 		})
 	})), nil
 }

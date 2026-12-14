@@ -1,7 +1,7 @@
 FROM golang:1.25-alpine AS builder
+ENV GOTOOLCHAIN=auto
 
 RUN apk add --no-cache git ca-certificates tzdata
-
 WORKDIR /app
 
 COPY go.mod go.sum ./

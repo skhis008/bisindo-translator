@@ -10,14 +10,17 @@ import 'package:hand_landmarker/hand_landmarker.dart';
 import '../../../app.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/services/bisindo_api_service.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../src/rust/api/bisindo_engine.dart';
 import '../models/translation_models.dart';
 import '../services/gesture_classifier.dart';
 import '../widgets/avatar_player.dart';
+import '../widgets/ui_kit.dart';
 
 class TranslatorScreen extends StatefulWidget {
   final AccessibilitySettings settings;
   final void Function({ThemeMode? mode, double? textScale, bool? highContrast}) onSettingsChanged;
+
   const TranslatorScreen({super.key, required this.settings, required this.onSettingsChanged});
 
   @override
@@ -35,6 +38,7 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
   String _translatedText = '';
   String _expression = 'netral';
   TextToGlossResult? _avatarResult;
+  int _avatarReplay = 0;
   bool _loading = false;
   String? _error;
   String? _info;
@@ -65,7 +69,7 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
 
   static const _glossOptions = <String>[
     'SAYA', 'KAMU', 'MAU', 'MINTA_TOLONG', 'DAFTAR', 'KULIAH', 'DIMANA', 'KAPAN',
-    'TERIMA_KASIH', 'HALO', 'TIDAK', 'IYA', 'BAIK', 'BANTU', 'NAMA', 'APA'
+    'TERIMA_KASIH', 'HALO', 'TIDAK', 'IYA', 'BAIK', 'BANTU', 'NAMA', 'APA',
   ];
 
   @override
@@ -148,7 +152,7 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
       });
       setState(() {
         _mlReady = true;
-        _useMockDetector = false; // real model available
+        _useMockDetector = false;
         _detectorStatus = 'Model MediaPipe Hand Landmarker siap (on-device).';
       });
     } catch (e) {
@@ -177,7 +181,7 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
       await old?.dispose();
       final controller = CameraController(
         desc,
-        ResolutionPreset.medium,
+        ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
@@ -205,7 +209,9 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
     _mockDetectTimer = null;
     final cam = _camera;
     if (cam != null && cam.value.isInitialized && cam.value.isStreamingImages) {
-      try { await cam.stopImageStream(); } catch (_) {}
+      try {
+        await cam.stopImageStream();
+      } catch (_) {}
     }
     _camera = null;
     _cameraReady = false;
@@ -251,7 +257,6 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
         setState(() => _info = 'Deteksi tangan real-time aktif (MediaPipe, on-device).');
         return;
       } catch (e) {
-        // fall back to demo mode
         setState(() {
           _useMockDetector = true;
           _info = 'Deteksi real-time gagal dimulai, fallback ke mode demo. ($e)';
@@ -259,7 +264,6 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
       }
     }
 
-    // Demo fallback (also used on non-Android / when model unavailable)
     setState(() {
       _useMockDetector = true;
       _info = 'Mode demo deteksi aktif: simulasi mengenali gestur. Di Android, model MediaPipe akan dipakai otomatis bila tersedia.';
@@ -283,14 +287,14 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
     await cam.startImageStream((CameraImage image) {
       if (!_detecting || _processingFrame) return;
       final now = DateTime.now();
-      if (now.difference(_lastFrameTs).inMilliseconds < 180) return; // throttle ~5-6 fps
+      if (now.difference(_lastFrameTs).inMilliseconds < 180) return;
       _lastFrameTs = now;
       _processingFrame = true;
       try {
         final sensor = cam.description.sensorOrientation;
         _handLandmarker?.processFrame(image, sensor);
       } catch (_) {
-        // ignore frame errors
+        // frame errors are ignored so the stream keeps running
       } finally {
         _processingFrame = false;
       }
@@ -323,7 +327,9 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
     _mockDetectTimer = null;
     final cam = _camera;
     if (cam != null && cam.value.isInitialized && cam.value.isStreamingImages) {
-      try { await cam.stopImageStream(); } catch (_) {}
+      try {
+        await cam.stopImageStream();
+      } catch (_) {}
     }
     if (mounted) setState(() => _detecting = false);
   }
@@ -377,6 +383,7 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
       setState(() {
         _avatarResult = res;
         _playingAvatar = res.avatarSequence.isNotEmpty;
+        _avatarReplay++;
       });
     } catch (e) {
       setState(() => _error = e.toString());
@@ -401,37 +408,31 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(
-        centerTitle: false,
-        title: const Text('BISINDO Translator', style: TextStyle(fontWeight: FontWeight.w700)),
-        actions: [
-          IconButton(
-            tooltip: 'Pengaturan aksesibilitas',
-            icon: const Icon(Icons.accessibility_new_rounded),
-            onPressed: _openSettings,
-          ),
-        ],
-      ),
+      appBar: _buildAppBar(cs),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 980;
+            final wide = constraints.maxWidth >= 1040;
             return Padding(
-              padding: EdgeInsets.symmetric(horizontal: wide ? 20 : 14, vertical: 12),
+              padding: EdgeInsets.fromLTRB(wide ? 28 : 16, 12, wide ? 28 : 16, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHero(cs),
-                  const SizedBox(height: 12),
-                  _buildModeSwitch(),
-                  const SizedBox(height: 12),
-                  if (_error != null) _banner(_error!, cs.errorContainer, cs.onErrorContainer, Icons.error_outline),
-                  if (_info != null) _banner(_info!, cs.secondaryContainer, cs.onSecondaryContainer, Icons.info_outline),
-                  const SizedBox(height: 8),
+                  _buildModeSwitch(cs),
+                  const SizedBox(height: 14),
+                  if (_error != null) ...[
+                    _buildBanner(_error!, cs.errorContainer, cs.onErrorContainer, Icons.error_outline_rounded),
+                    const SizedBox(height: 10),
+                  ],
+                  if (_info != null) ...[
+                    _buildBanner(_info!, cs.secondaryContainer, cs.onSecondaryContainer, Icons.info_outline_rounded),
+                    const SizedBox(height: 10),
+                  ],
                   Expanded(
                     child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      child: _tab == 0 ? _buildSignToText(wide: wide) : _buildTextToSign(wide: wide),
+                      duration: const Duration(milliseconds: 280),
+                      switchInCurve: Curves.easeOut,
+                      child: _tab == 0 ? _buildSignToText(wide) : _buildTextToSign(wide),
                     ),
                   ),
                 ],
@@ -443,220 +444,318 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
     );
   }
 
-  Widget _buildHero(ColorScheme cs) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [cs.primaryContainer, cs.surfaceContainerHighest],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+  PreferredSizeWidget _buildAppBar(ColorScheme cs) {
+    return AppBar(
+      toolbarHeight: 76,
+      leading: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 0, 12),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [cs.primary, cs.tertiary],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(color: cs.primary.withValues(alpha: 0.28), blurRadius: 12, offset: const Offset(0, 4)),
+            ],
+          ),
+          child: Icon(Icons.sign_language_rounded, color: cs.onPrimary, size: 24),
         ),
-        borderRadius: BorderRadius.circular(16),
+      ),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Text('BISINDO Translator'),
+          Text('Penerjemah isyarat dua arah', style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 16),
+          child: IconAction(
+            icon: Icons.tune_rounded,
+            tooltip: 'Pengaturan aksesibilitas',
+            onPressed: _openSettings,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildModeSwitch(ColorScheme cs) {
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: cs.primary,
-            child: Icon(Icons.sign_language_rounded, color: cs.onPrimary),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Penerjemah BISINDO dua arah',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(
-                  'Ramah disabilitas: teks besar, kontras tinggi, suara, dan avatar isyarat.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
+          _modeOption(0, Icons.sign_language_rounded, 'Isyarat → Teks', cs),
+          const SizedBox(width: 4),
+          _modeOption(1, Icons.record_voice_over_rounded, 'Teks → Isyarat', cs),
         ],
       ),
     );
   }
 
-  Widget _buildModeSwitch() {
-    return SegmentedButton<int>(
-      segments: const [
-        ButtonSegment(value: 0, label: Text('Isyarat → Teks/Suara'), icon: Icon(Icons.sign_language)),
-        ButtonSegment(value: 1, label: Text('Teks/Suara → Isyarat'), icon: Icon(Icons.record_voice_over)),
-      ],
-      selected: {_tab},
-      onSelectionChanged: (v) => setState(() {
-        _tab = v.first;
-        _error = null;
-      }),
+  Widget _modeOption(int index, IconData icon, String label, ColorScheme cs) {
+    final selected = _tab == index;
+    return Expanded(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: selected ? cs.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: selected
+              ? [BoxShadow(color: cs.primary.withValues(alpha: 0.3), blurRadius: 10, offset: const Offset(0, 3))]
+              : null,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setState(() {
+              _tab = index;
+              _error = null;
+            }),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 19, color: selected ? cs.onPrimary : cs.onSurfaceVariant),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _banner(String msg, Color bg, Color fg, IconData icon) {
+  Widget _buildBanner(String msg, Color bg, Color fg, IconData icon) {
     return Semantics(
       liveRegion: true,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: fg),
-            const SizedBox(width: 8),
-            Expanded(child: Text(msg, style: TextStyle(color: fg))),
-            IconButton(
+            Icon(icon, color: fg, size: 20),
+            const SizedBox(width: 10),
+            Expanded(child: Text(msg, style: TextStyle(color: fg, fontWeight: FontWeight.w500))),
+            IconAction(
+              icon: Icons.close_rounded,
               tooltip: 'Tutup pesan',
-              onPressed: () => setState(() { _error = null; _info = null; }),
-              icon: Icon(Icons.close, color: fg, size: 18),
-            )
+              color: fg,
+              onPressed: () => setState(() {
+                _error = null;
+                _info = null;
+              }),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSignToText({required bool wide}) {
-    final cameraPanel = _cameraPanel();
-    final resultPanel = _signResultPanel();
+  Widget _buildSignToText(bool wide) {
+    final camera = _cameraSection();
+    final result = _resultSection();
     if (wide) {
       return Row(
-        key: const ValueKey('sign-wide'),
+        key: const ValueKey('sign'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 6, child: cameraPanel),
-          const SizedBox(width: 14),
-          Expanded(flex: 5, child: resultPanel),
+          Expanded(flex: 6, child: SingleChildScrollView(child: camera)),
+          const SizedBox(width: 16),
+          Expanded(flex: 5, child: SingleChildScrollView(child: result)),
         ],
       );
     }
-    return ListView(
-      key: const ValueKey('sign-narrow'),
-      children: [cameraPanel, const SizedBox(height: 12), resultPanel],
+    return SingleChildScrollView(
+      key: const ValueKey('sign'),
+      physics: const BouncingScrollPhysics(),
+      child: Column(
+        children: [camera, const SizedBox(height: 14), result, _buildTip()],
+      ),
     );
   }
 
-  Widget _cameraPanel() {
+  Widget _buildTextToSign(bool wide) {
+    final input = _inputSection();
+    final avatar = _avatarSection();
+    if (wide) {
+      return Row(
+        key: const ValueKey('text'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(flex: 5, child: SingleChildScrollView(child: input)),
+          const SizedBox(width: 16),
+          Expanded(flex: 6, child: SingleChildScrollView(child: avatar)),
+        ],
+      );
+    }
+    return SingleChildScrollView(
+      key: const ValueKey('text'),
+      physics: const BouncingScrollPhysics(),
+      child: Column(
+        children: [input, const SizedBox(height: 14), avatar, _buildTip()],
+      ),
+    );
+  }
+
+  Widget _cameraSection() {
     final cs = Theme.of(context).colorScheme;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.videocam_rounded),
-                const SizedBox(width: 8),
-                const Expanded(child: Text('Kamera & Deteksi Tangan', style: TextStyle(fontWeight: FontWeight.w700))),
-                IconButton(
-                  tooltip: 'Ganti kamera depan/belakang',
-                  onPressed: _cameras.length > 1 ? _switchCamera : null,
-                  icon: const Icon(Icons.cameraswitch_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            AspectRatio(
-              aspectRatio: 4 / 3,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: _cameraReady && _camera != null
-                    ? Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          _mirrorPreview
-                              ? Transform(
-                                  alignment: Alignment.center,
-                                  transform: Matrix4.diagonal3Values(-1, 1, 1),
-                                  child: CameraPreview(_camera!),
-                                )
-                              : CameraPreview(_camera!),
-                          _detectionOverlay(cs),
-                        ],
-                      )
-                    : Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.videocam_off_rounded, size: 44, color: Colors.white70),
-                              const SizedBox(height: 10),
-                              Text(
-                                _cameraStarting ? 'Menyiapkan kamera...' : 'Kamera belum aktif.\nIzinkan akses kamera untuk deteksi real-time.',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: Colors.white70),
-                              ),
-                              const SizedBox(height: 10),
-                              FilledButton.tonal(
-                                onPressed: _initCameras,
-                                child: const Text('Aktifkan kamera'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+    return SectionCard(
+      icon: Icons.videocam_rounded,
+      title: 'Kamera & Deteksi',
+      subtitle: 'Arahkan kamera ke tangan Anda',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconAction(
+            icon: Icons.cameraswitch_rounded,
+            tooltip: 'Ganti kamera depan/belakang',
+            onPressed: _cameras.length > 1 ? _switchCamera : null,
+          ),
+          const SizedBox(width: 8),
+          IconAction(
+            icon: Icons.flip_rounded,
+            tooltip: _mirrorPreview ? 'Matikan cermin' : 'Aktifkan cermin',
+            filled: _mirrorPreview,
+            color: cs.primary,
+            onPressed: () => setState(() => _mirrorPreview = !_mirrorPreview),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _cameraStage(cs),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              StatusPill(
+                label: _detecting ? 'LIVE' : 'STANDBY',
+                color: _detecting ? Colors.greenAccent.shade400 : cs.onSurfaceVariant,
               ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                FilledButton.icon(
-                  onPressed: _toggleDetection,
-                  icon: Icon(_detecting ? Icons.stop_circle_outlined : Icons.play_circle_outline),
-                  label: Text(_detecting ? 'Hentikan deteksi' : 'Mulai deteksi'),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _useMockDetector ? 'Mode demo' : 'Model ML aktif',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => setState(() => _mirrorPreview = !_mirrorPreview),
-                  icon: const Icon(Icons.flip),
-                  label: Text(_mirrorPreview ? 'Mirror: ON' : 'Mirror: OFF'),
-                ),
-                if (_mlReady)
-                  FilterChip(
-                    label: const Text('Model ML (MediaPipe)'),
-                    selected: !_useMockDetector,
-                    onSelected: (v) => setState(() {
-                      _useMockDetector = !v;
-                      _info = _useMockDetector ? 'Mode demo aktif (simulasi).' : 'Model MediaPipe Hand Landmarker aktif (on-device).';
-                    }),
-                    avatar: const Icon(Icons.memory, size: 18),
-                  )
-                else
-                  const Chip(
-                    avatar: Icon(Icons.science_outlined, size: 18),
-                    label: Text('Mode demo (tanpa model ML)'),
-                    visualDensity: VisualDensity.compact,
-                  ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _toggleDetection,
+            icon: Icon(_detecting ? Icons.stop_rounded : Icons.play_arrow_rounded),
+            label: Text(_detecting ? 'Hentikan deteksi' : 'Mulai deteksi'),
+          ),
+          const SizedBox(height: 14),
+          _detectedPanel(cs),
+          const SizedBox(height: 16),
+          _manualGloss(cs),
+        ],
+      ),
+    );
+  }
+
+  Widget _cameraStage(ColorScheme cs) {
+    final cam = _camera;
+    final ready = _cameraReady && cam != null && cam.value.isInitialized;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        width: double.infinity,
+        constraints: const BoxConstraints(minHeight: 250, maxHeight: 380),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [AppTheme.ink, Color(0xFF182544)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: ready ? _livePreview(cam, cs) : _cameraOffState(cs),
+      ),
+    );
+  }
+
+  Widget _livePreview(CameraController cam, ColorScheme cs) {
+    final ratio = cam.value.aspectRatio;
+    return Center(
+      child: AspectRatio(
+        aspectRatio: ratio > 0 ? ratio : 4 / 3,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _mirrorPreview
+                ? Transform.scale(scaleX: -1, child: CameraPreview(cam))
+                : CameraPreview(cam),
+            _detectionOverlay(cs),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cameraOffState(ColorScheme cs) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), shape: BoxShape.circle),
+              child: const Icon(Icons.videocam_off_rounded, size: 34, color: Colors.white70),
             ),
-            const SizedBox(height: 8),
-            _detectedBadge(cs),
-            const SizedBox(height: 8),
-            Text('Pilih gloss manual (untuk tes / fallback):',
-                style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 14),
+            Text(
+              _cameraStarting ? 'Menyiapkan kamera…' : 'Kamera belum aktif',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _glossOptions
-                  .map((g) => ActionChip(
-                        label: Text(g),
-                        onPressed: () => _pushGloss(g, confidence: 0.96),
-                        avatar: const Icon(Icons.back_hand, size: 16),
-                      ))
-                  .toList(),
+            const Text(
+              'Izinkan akses kamera untuk mendeteksi isyarat secara real-time.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _cameraStarting ? null : _initCameras,
+              icon: const Icon(Icons.camera_alt_rounded, size: 18),
+              label: const Text('Aktifkan kamera'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(190, 46),
+                backgroundColor: Colors.white,
+                foregroundColor: AppTheme.ink,
+              ),
             ),
           ],
         ),
@@ -665,49 +764,58 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
   }
 
   Widget _detectionOverlay(ColorScheme cs) {
+    final focus = _detecting ? Colors.greenAccent : Colors.white.withValues(alpha: 0.75);
     return IgnorePointer(
       child: Stack(
         children: [
           Center(
-            child: Container(
-              width: 220,
-              height: 220,
-              decoration: BoxDecoration(
-                border: Border.all(color: _detecting ? Colors.greenAccent : Colors.white54, width: 2),
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-          Positioned(
-            left: 10,
-            top: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.black54,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+            child: FractionallySizedBox(
+              widthFactor: 0.64,
+              heightFactor: 0.74,
+              child: Stack(
                 children: [
-                  Icon(Icons.circle, size: 10, color: _detecting ? Colors.greenAccent : Colors.white38),
-                  const SizedBox(width: 6),
-                  Text(_detecting ? 'Mendeteksi...' : 'Kamera aktif',
-                      style: const TextStyle(color: Colors.white, fontSize: 12)),
+                  _focusCorner(Alignment.topLeft, focus),
+                  _focusCorner(Alignment.topRight, focus),
+                  _focusCorner(Alignment.bottomLeft, focus),
+                  _focusCorner(Alignment.bottomRight, focus),
                 ],
               ),
             ),
           ),
           Positioned(
-            right: 10,
-            bottom: 10,
+            left: 12,
+            top: 12,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(999)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _detecting ? Colors.greenAccent : Colors.white54,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _detecting ? 'Mendeteksi…' : 'Siap',
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 12,
+            bottom: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(999)),
               child: Text(
-                _useMockDetector
-                    ? 'Pipeline: Kamera → (demo) → Rust Stabilizer → AI'
-                    : 'Pipeline: Kamera → MediaPipe Hands → Rust Stabilizer → AI',
+                _useMockDetector ? 'Demo · Stabilizer · AI' : 'MediaPipe · Stabilizer · AI',
                 style: const TextStyle(color: Colors.white, fontSize: 11),
               ),
             ),
@@ -717,324 +825,441 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
     );
   }
 
-  Widget _detectedBadge(ColorScheme cs) {
+  Widget _focusCorner(Alignment alignment, Color color) {
+    return Align(
+      alignment: alignment,
+      child: SizedBox(
+        width: 34,
+        height: 34,
+        child: CustomPaint(painter: _CornerPainter(color: color, alignment: alignment)),
+      ),
+    );
+  }
+
+  Widget _detectedPanel(ColorScheme cs) {
+    final active = _detecting && _detectedGloss != '-';
+    return SoftPanel(
+      color: active ? cs.primaryContainer.withValues(alpha: 0.55) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.front_hand_rounded, size: 20, color: active ? cs.primary : cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Isyarat terdeteksi', style: TextStyle(fontWeight: FontWeight.w800, color: cs.onSurface)),
+              ),
+              Text(
+                '${(_detectedConfidence * 100).round()}%',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: active ? cs.primary : cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _detectedGloss,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.5,
+              color: active ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: _detectedConfidence,
+              minHeight: 6,
+              backgroundColor: cs.outlineVariant.withValues(alpha: 0.5),
+              color: cs.primary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(_detectorStatus, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+
+  Widget _manualGloss(ColorScheme cs) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text('Pilih isyarat manual', style: Theme.of(context).textTheme.titleSmall),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: _clearBuffer,
+              icon: const Icon(Icons.restart_alt_rounded, size: 16),
+              label: const Text('Reset'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _glossOptions
+              .map((g) => ActionChip(
+                    avatar: Icon(Icons.back_hand_rounded, size: 16, color: cs.primary),
+                    label: Text(g, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    onPressed: () => _pushGloss(g, confidence: 0.96),
+                  ))
+              .toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _resultSection() {
+    final cs = Theme.of(context).colorScheme;
+    return SectionCard(
+      icon: Icons.auto_awesome_rounded,
+      title: 'Hasil Terjemahan',
+      subtitle: 'Isyarat menjadi kalimat bahasa Indonesia',
+      accent: cs.tertiary,
+      trailing: IconAction(
+        icon: _autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+        tooltip: _autoSpeak ? 'Suara otomatis: ON' : 'Suara otomatis: OFF',
+        filled: _autoSpeak,
+        onPressed: () => setState(() => _autoSpeak = !_autoSpeak),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('Nada:', style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(width: 10),
+              Expanded(child: _expressionDropdown()),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _glossBufferCard(cs),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _loading ? null : _translateSignToText,
+            icon: _loading
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.translate_rounded),
+            label: Text(_loading ? 'Menerjemahkan…' : 'Terjemahkan & suarakan'),
+          ),
+          const SizedBox(height: 14),
+          _translatedCard(cs),
+        ],
+      ),
+    );
+  }
+
+  Widget _expressionDropdown() {
+    final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: DropdownButton<String>(
+        value: _expression,
+        isExpanded: true,
+        isDense: true,
+        underline: const SizedBox.shrink(),
+        items: const [
+          DropdownMenuItem(value: 'netral', child: Text('Netral')),
+          DropdownMenuItem(value: 'tanya', child: Text('Tanya (?)')),
+          DropdownMenuItem(value: 'senang', child: Text('Senang')),
+          DropdownMenuItem(value: 'terkejut', child: Text('Terkejut')),
+        ],
+        onChanged: (v) => setState(() => _expression = v ?? 'netral'),
+      ),
+    );
+  }
+
+  Widget _glossBufferCard(ColorScheme cs) {
+    return SoftPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.data_object_rounded, size: 17, color: cs.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Text('Urutan isyarat', style: Theme.of(context).textTheme.bodySmall),
+              const Spacer(),
+              Text('${_glossBuffer.length} token', style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            _glossBuffer.isEmpty ? 'Belum ada isyarat. Nyalakan deteksi atau pilih gloss manual.' : _glossBuffer.join('  ·  '),
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: _glossBuffer.isEmpty ? cs.onSurfaceVariant : cs.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _translatedCard(ColorScheme cs) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [cs.primaryContainer, cs.secondaryContainer.withValues(alpha: 0.55)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.pan_tool_alt_rounded),
+              Icon(Icons.subtitles_rounded, size: 18, color: cs.onPrimaryContainer),
               const SizedBox(width: 8),
-              Expanded(
-                child: Text('Terdeteksi: $_detectedGloss',
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('Kalimat Indonesia', style: TextStyle(fontWeight: FontWeight.w700, color: cs.onPrimaryContainer)),
+              const Spacer(),
+              IconAction(
+                icon: Icons.volume_up_rounded,
+                tooltip: 'Putar suara',
+                color: cs.onPrimaryContainer,
+                onPressed: _translatedText.isEmpty ? null : () => _tts.speak(_translatedText),
               ),
-              Text('${(_detectedConfidence * 100).toStringAsFixed(0)}%',
-                  style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 8),
+              IconAction(
+                icon: Icons.copy_rounded,
+                tooltip: 'Salin teks',
+                color: cs.onPrimaryContainer,
+                onPressed: _translatedText.isEmpty
+                    ? null
+                    : () async {
+                        await Clipboard.setData(ClipboardData(text: _translatedText));
+                        if (mounted) setState(() => _info = 'Teks disalin.');
+                      },
+              ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            _detectorStatus,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          const SizedBox(height: 12),
+          SelectableText(
+            _translatedText.isEmpty ? 'Hasil terjemahan akan tampil di sini.' : _translatedText,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              height: 1.35,
+              letterSpacing: -0.3,
+              color: _translatedText.isEmpty
+                  ? cs.onPrimaryContainer.withValues(alpha: 0.6)
+                  : cs.onPrimaryContainer,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _signResultPanel() {
+  Widget _inputSection() {
     final cs = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Hasil Terjemahan', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const Text('Ekspresi: '),
-                const SizedBox(width: 8),
-                DropdownButton<String>(
-                  value: _expression,
-                  items: const [
-                    DropdownMenuItem(value: 'netral', child: Text('Netral')),
-                    DropdownMenuItem(value: 'tanya', child: Text('Tanya (?)')),
-                    DropdownMenuItem(value: 'senang', child: Text('Senang')),
-                    DropdownMenuItem(value: 'terkejut', child: Text('Terkejut')),
-                  ],
-                  onChanged: (v) => setState(() => _expression = v ?? 'netral'),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: _autoSpeak ? 'Suara otomatis: ON' : 'Suara otomatis: OFF',
-                  onPressed: () => setState(() => _autoSpeak = !_autoSpeak),
-                  icon: Icon(_autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded),
-                ),
-              ],
+    return SectionCard(
+      icon: Icons.edit_note_rounded,
+      title: 'Tulis kalimat',
+      subtitle: 'Teks akan diubah menjadi isyarat BISINDO',
+      trailing: IconAction(
+        icon: Icons.clear_all_rounded,
+        tooltip: 'Bersihkan',
+        onPressed: () => setState(() {
+          _textController.clear();
+          _avatarResult = null;
+          _error = null;
+        }),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _textController,
+            maxLines: 4,
+            minLines: 3,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: 'Ketik kalimat',
+              hintText: 'Contoh: Permisi, saya mau tanya pendaftaran kuliah di mana ya?',
+              alignLabelWithHint: true,
             ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: cs.outlineVariant),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Buffer gloss (stabil oleh Rust):',
-                      style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(height: 6),
-                  Text(
-                    _glossBuffer.isEmpty ? '(Belum ada isyarat)' : _glossBuffer.join('  •  '),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _loading ? null : _translateTextToSign,
+            icon: _loading
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.auto_awesome_rounded),
+            label: Text(_loading ? 'Memproses…' : 'Ubah ke isyarat BISINDO'),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Icon(Icons.bolt_rounded, size: 17, color: cs.tertiary),
+              const SizedBox(width: 6),
+              Text('Contoh cepat', style: Theme.of(context).textTheme.titleSmall),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              'Saya mau daftar kuliah di mana?',
+              'Terima kasih atas bantuannya',
+              'Permisi, saya butuh bantuan',
+            ]
+                .map((s) => ActionChip(
+                      avatar: Icon(Icons.chat_bubble_outline_rounded, size: 15, color: cs.primary),
+                      label: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 240),
+                        child: Text(s, overflow: TextOverflow.ellipsis),
+                      ),
+                      onPressed: () => setState(() => _textController.text = s),
+                    ))
+                .toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _avatarSection() {
+    final cs = Theme.of(context).colorScheme;
+    final seq = _avatarResult?.avatarSequence ?? const <AvatarStep>[];
+    final tokens = seq.map((e) => e.token).toList();
+    return SectionCard(
+      icon: Icons.play_circle_rounded,
+      title: 'Avatar Isyarat',
+      subtitle: 'Putar gerakan isyarat BISINDO',
+      accent: cs.tertiary,
+      trailing: _avatarResult == null
+          ? null
+          : StatusPill(
+              label: _avatarResult!.cached ? 'Cache' : 'AI',
+              color: _avatarResult!.cached ? Colors.teal : cs.tertiary,
+              icon: _avatarResult!.cached ? Icons.bolt_rounded : Icons.auto_awesome_rounded,
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 22),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  cs.primaryContainer.withValues(alpha: 0.55),
+                  cs.secondaryContainer.withValues(alpha: 0.3),
                 ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Center(
+              child: AvatarPlayer(
+                sequence: tokens.isEmpty ? const ['SIAP'] : tokens,
+                playing: _playingAvatar,
+                large: true,
+                restartToken: _avatarReplay,
               ),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _loading ? null : _translateSignToText,
-                    icon: _loading
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.translate_rounded),
-                    label: Text(_loading ? 'Menerjemahkan...' : 'Terjemahkan & Suarakan'),
-                  ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: tokens.isEmpty ? null : () => setState(() => _playingAvatar = !_playingAvatar),
+                  icon: Icon(_playingAvatar ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                  label: Text(_playingAvatar ? 'Jeda' : 'Putar'),
                 ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: _clearBuffer,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Reset'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: cs.primaryContainer.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
               ),
+              const SizedBox(width: 10),
+              OutlinedButton.icon(
+                onPressed: tokens.isEmpty ? null : () => setState(() {
+                  _avatarReplay++;
+                  _playingAvatar = true;
+                }),
+                icon: const Icon(Icons.replay_rounded),
+                label: const Text('Ulangi'),
+              ),
+            ],
+          ),
+          if (_avatarResult != null) ...[
+            const SizedBox(height: 16),
+            SoftPanel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Text('Kalimat Indonesia:', style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
-                      const Spacer(),
-                      IconButton(
-                        tooltip: 'Putar suara',
-                        onPressed: _translatedText.isEmpty ? null : () => _tts.speak(_translatedText),
-                        icon: const Icon(Icons.volume_up),
-                      ),
-                      IconButton(
-                        tooltip: 'Salin teks',
-                        onPressed: _translatedText.isEmpty
-                            ? null
-                            : () async {
-                                await Clipboard.setData(ClipboardData(text: _translatedText));
-                                if (mounted) setState(() => _info = 'Teks disalin.');
-                              },
-                        icon: const Icon(Icons.copy),
-                      ),
+                      Icon(Icons.short_text_rounded, size: 17, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 6),
+                      Text('Kalimat ringkas', style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  SelectableText(
-                    _translatedText.isEmpty ? 'Hasil terjemahan akan muncul di sini.' : _translatedText,
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: _translatedText.isEmpty ? cs.onSurfaceVariant : cs.onSurface,
-                    ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _avatarResult!.simplifiedText,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 14),
+                  Text('Urutan isyarat', style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: tokens
+                        .map((t) => Chip(
+                              avatar: Icon(Icons.front_hand_rounded, size: 15, color: cs.primary),
+                              label: Text(t, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            ))
+                        .toList(),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTextToSign({required bool wide}) {
-    final inputPanel = _textInputPanel();
-    final avatarPanel = _avatarPanel();
-    if (wide) {
-      return Row(
-        key: const ValueKey('text-wide'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(flex: 5, child: inputPanel),
-          const SizedBox(width: 14),
-          Expanded(flex: 6, child: avatarPanel),
+          ] else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Text(
+                'Urutan isyarat dan avatar akan muncul di sini setelah kamu menerjemahkan teks.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
         ],
-      );
-    }
-    return ListView(
-      key: const ValueKey('text-narrow'),
-      children: [inputPanel, const SizedBox(height: 12), avatarPanel],
-    );
-  }
-
-  Widget _textInputPanel() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Masukkan Teks / Ucapan', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _textController,
-              maxLines: 4,
-              minLines: 3,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(
-                labelText: 'Ketik kalimat',
-                hintText: 'Contoh: Permisi, saya mau tanya pendaftaran kuliah di mana ya?',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: _loading ? null : _translateTextToSign,
-                  icon: _loading
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.auto_awesome),
-                  label: Text(_loading ? 'Memproses...' : 'Ubah ke Isyarat BISINDO'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => setState(() { _textController.clear(); _avatarResult = null; _error = null; }),
-                  icon: const Icon(Icons.clear),
-                  label: const Text('Bersihkan'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text('Contoh cepat:', style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                'Saya mau daftar kuliah di mana?',
-                'Terima kasih atas bantuannya',
-                'Permisi, saya butuh bantuan',
-              ].map((s) => ActionChip(label: Text(s, overflow: TextOverflow.ellipsis), onPressed: () => _textController.text = s)).toList(),
-            ),
-          ],
-        ),
       ),
     );
   }
 
-  Widget _avatarPanel() {
+  Widget _buildTip() {
     final cs = Theme.of(context).colorScheme;
-    final seq = _avatarResult?.avatarSequence ?? const [];
-    final tokens = seq.map((e) => e.token).toList();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Expanded(child: Text('Avatar / Gesture Player', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
-                if (_avatarResult != null)
-                  Chip(
-                    label: Text(_avatarResult!.cached ? 'Cache' : 'AI'),
-                    avatar: Icon(_avatarResult!.cached ? Icons.bolt : Icons.auto_awesome, size: 16),
-                    visualDensity: VisualDensity.compact,
-                  ),
-              ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Row(
+        children: [
+          Icon(Icons.lightbulb_outline_rounded, size: 18, color: cs.tertiary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Tips: pastikan tangan terlihat jelas dan pencahayaan cukup agar deteksi lebih akurat.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Center(
-                child: AvatarPlayer(
-                  sequence: tokens.isEmpty ? const ['SIAP'] : tokens,
-                  playing: _playingAvatar,
-                  large: true,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: tokens.isEmpty ? null : () => setState(() => _playingAvatar = !_playingAvatar),
-                  icon: Icon(_playingAvatar ? Icons.pause : Icons.play_arrow),
-                  label: Text(_playingAvatar ? 'Jeda' : 'Putar'),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: tokens.isEmpty ? null : () { setState(() { _playingAvatar = false; }); /* restart by rebuilding */ setState(() { _playingAvatar = true; }); },
-                  icon: const Icon(Icons.replay),
-                  label: const Text('Ulangi'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (_avatarResult != null) ...[
-              Text('Kalimat ringkas: "${_avatarResult!.simplifiedText}"',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 6),
-              Text('Urutan gloss:', style: Theme.of(context).textTheme.bodySmall),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: seq
-                    .map((s) => Chip(
-                          avatar: const Icon(Icons.front_hand, size: 16),
-                          label: Text(s.token),
-                        ))
-                    .toList(),
-              ),
-              const SizedBox(height: 10),
-              ...seq.map((step) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(child: Icon(Icons.motion_photos_on)),
-                    title: Text(step.token, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text('Asset: ${step.animationKey}'),
-                  )),
-            ] else
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 18),
-                child: Text('Hasil urutan isyarat dan avatar akan muncul di sini.'),
-              ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1042,80 +1267,119 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
   void _openSettings() {
     showModalBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
       builder: (context) {
         return StatefulBuilder(builder: (context, setModalState) {
           final s = widget.settings;
           return Padding(
             padding: EdgeInsets.only(
-              left: 16, right: 16, top: 4,
-              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+              left: 20,
+              right: 20,
+              top: 4,
+              bottom: MediaQuery.viewInsetsOf(context).bottom + 24,
             ),
             child: SingleChildScrollView(
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Aksesibilitas & Pengaturan', style: Theme.of(context).textTheme.titleLarge),
+                  Text('Pengaturan', style: Theme.of(context).textTheme.headlineSmall),
+                  const SizedBox(height: 4),
+                  Text('Sesuaikan tampilan dan kenyamanan penggunaan.', style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 20),
+                  _settingsGroup(
+                    icon: Icons.palette_rounded,
+                    title: 'Tampilan',
+                    children: [
+                      Text('Mode tema', style: Theme.of(context).textTheme.titleSmall),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<ThemeMode>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: ThemeMode.system,
+                              icon: Icon(Icons.brightness_auto_rounded, size: 17),
+                              label: Text('Sistem'),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.light,
+                              icon: Icon(Icons.light_mode_rounded, size: 17),
+                              label: Text('Terang'),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.dark,
+                              icon: Icon(Icons.dark_mode_rounded, size: 17),
+                              label: Text('Gelap'),
+                            ),
+                          ],
+                          selected: {s.mode},
+                          onSelectionChanged: (v) {
+                            widget.onSettingsChanged(mode: v.first);
+                            setModalState(() {});
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Kontras tinggi'),
+                        subtitle: const Text('Membantu keterbacaan untuk low-vision'),
+                        value: s.highContrast,
+                        onChanged: (v) {
+                          widget.onSettingsChanged(highContrast: v);
+                          setModalState(() {});
+                          setState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Text('Ukuran teks: ${s.textScale.toStringAsFixed(1)}x',
+                              style: Theme.of(context).textTheme.titleSmall),
+                        ],
+                      ),
+                      Slider(
+                        min: 0.9,
+                        max: 1.6,
+                        divisions: 7,
+                        value: s.textScale,
+                        label: '${s.textScale.toStringAsFixed(1)}x',
+                        onChanged: (v) {
+                          widget.onSettingsChanged(textScale: v);
+                          setModalState(() {});
+                          setState(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  _settingsGroup(
+                    icon: Icons.cloud_rounded,
+                    title: 'Koneksi server',
+                    children: [
+                      TextField(
+                        controller: _apiUrlController,
+                        decoration: const InputDecoration(
+                          labelText: 'Base URL API',
+                          hintText: 'http://10.0.2.2:8080/api/v1',
+                          helperText: 'Emulator: 10.0.2.2 | HP fisik: IP laptop',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: () {
+                          _applyApiUrl();
+                          Navigator.pop(context);
+                        },
+                        icon: const Icon(Icons.save_rounded),
+                        label: const Text('Simpan alamat server'),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Mode gelap'),
-                    subtitle: const Text('Nyaman untuk mata di kondisi minim cahaya'),
-                    value: s.mode == ThemeMode.dark,
-                    onChanged: (v) {
-                      widget.onSettingsChanged(mode: v ? ThemeMode.dark : ThemeMode.light);
-                      setModalState(() {});
-                      setState(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Kontras tinggi'),
-                    subtitle: const Text('Membantu keterbacaan untuk low-vision'),
-                    value: s.highContrast,
-                    onChanged: (v) {
-                      widget.onSettingsChanged(highContrast: v);
-                      setModalState(() {});
-                      setState(() {});
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Text('Ukuran teks: ${s.textScale.toStringAsFixed(1)}x'),
-                  Slider(
-                    min: 0.9,
-                    max: 1.6,
-                    divisions: 7,
-                    value: s.textScale,
-                    label: '${s.textScale.toStringAsFixed(1)}x',
-                    onChanged: (v) {
-                      widget.onSettingsChanged(textScale: v);
-                      setModalState(() {});
-                      setState(() {});
-                    },
-                  ),
-                  const Divider(),
-                  Text('Server API', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _apiUrlController,
-                    decoration: const InputDecoration(
-                      labelText: 'Base URL API',
-                      hintText: 'http://10.0.2.2:8080/api/v1',
-                      border: OutlineInputBorder(),
-                      helperText: 'Android emulator: 10.0.2.2 | HP fisik: IP laptop',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FilledButton.icon(
-                      onPressed: () { _applyApiUrl(); Navigator.pop(context); },
-                      icon: const Icon(Icons.save),
-                      label: const Text('Simpan alamat server'),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -1123,5 +1387,62 @@ class _TranslatorScreenState extends State<TranslatorScreen> with WidgetsBinding
         });
       },
     );
+  }
+
+  Widget _settingsGroup({
+    required IconData icon,
+    required String title,
+    required List<Widget> children,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: cs.primary),
+              const SizedBox(width: 8),
+              Text(title, style: Theme.of(context).textTheme.titleMedium),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+class _CornerPainter extends CustomPainter {
+  final Color color;
+  final Alignment alignment;
+
+  const _CornerPainter({required this.color, required this.alignment});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    final x = alignment.x < 0 ? 0.0 : size.width;
+    final y = alignment.y < 0 ? 0.0 : size.height;
+    final dx = alignment.x < 0 ? 26.0 : -26.0;
+    final dy = alignment.y < 0 ? 26.0 : -26.0;
+    canvas.drawLine(Offset(x, y), Offset(x + dx, y), paint);
+    canvas.drawLine(Offset(x, y), Offset(x, y + dy), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CornerPainter oldDelegate) {
+    return oldDelegate.color != color || oldDelegate.alignment != alignment;
   }
 }

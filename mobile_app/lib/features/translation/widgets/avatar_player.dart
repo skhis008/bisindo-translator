@@ -6,6 +6,7 @@ class AvatarPlayer extends StatefulWidget {
   final List<String> sequence;
   final bool playing;
   final bool large;
+  final int restartToken;
   final ValueChanged<int>? onStepChanged;
 
   const AvatarPlayer({
@@ -13,6 +14,7 @@ class AvatarPlayer extends StatefulWidget {
     required this.sequence,
     required this.playing,
     this.large = false,
+    this.restartToken = 0,
     this.onStepChanged,
   });
 
@@ -43,6 +45,15 @@ class _AvatarPlayerState extends State<AvatarPlayer> with SingleTickerProviderSt
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sequence.join('|') != widget.sequence.join('|')) {
       _index = 0;
+    }
+    if (oldWidget.restartToken != widget.restartToken) {
+      _index = 0;
+      _ctrl.stop();
+      widget.onStepChanged?.call(0);
+      if (widget.playing && widget.sequence.isNotEmpty) {
+        _ctrl.forward(from: 0);
+      }
+      return;
     }
     if (widget.playing && widget.sequence.isNotEmpty) {
       if (!_ctrl.isAnimating) _ctrl.forward(from: 0);
@@ -178,6 +189,8 @@ class _AvatarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, size.height / 2 + 10);
+    canvas.drawCircle(c, 82, Paint()..color = color.withValues(alpha: 0.05));
+    canvas.drawCircle(c, 64, Paint()..color = color.withValues(alpha: 0.04));
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'core/theme/app_theme.dart';
 import 'features/translation/screens/translator_screen.dart';
 
 class BisindoApp extends StatefulWidget {
@@ -24,31 +25,12 @@ class _BisindoAppState extends State<BisindoApp> {
 
   @override
   Widget build(BuildContext context) {
-    final baseDark = ColorScheme.fromSeed(seedColor: const Color(0xFF2563EB), brightness: Brightness.dark);
-    final baseLight = ColorScheme.fromSeed(seedColor: const Color(0xFF2563EB), brightness: Brightness.light);
-    final dark = _highContrast
-        ? baseDark.copyWith(
-            surface: const Color(0xFF0A0A0A),
-            primary: const Color(0xFF60A5FA),
-            onSurface: Colors.white,
-            secondaryContainer: const Color(0xFF1E3A5F),
-          )
-        : baseDark;
-    final light = _highContrast
-        ? baseLight.copyWith(
-            surface: Colors.white,
-            primary: const Color(0xFF0B3DA8),
-            onSurface: Colors.black,
-            secondaryContainer: const Color(0xFFDCEBFF),
-          )
-        : baseLight;
-
     return MaterialApp(
       title: 'BISINDO Translator',
       debugShowCheckedModeBanner: false,
       themeMode: _mode,
-      theme: ThemeData(useMaterial3: true, colorScheme: light),
-      darkTheme: ThemeData(useMaterial3: true, colorScheme: dark),
+      theme: AppTheme.light(highContrast: _highContrast),
+      darkTheme: AppTheme.dark(highContrast: _highContrast),
       builder: (context, child) {
         final mq = MediaQuery.of(context);
         return MediaQuery(
